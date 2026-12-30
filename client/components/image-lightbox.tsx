@@ -39,6 +39,7 @@ export function ImageLightbox({
   const web = Platform.OS === "web";
   const viewport = useWindowDimensions();
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
+  const [failed, setFailed] = useState(false);
   const [actual, setActual] = useState(false);
   const [stage, setStage] = useState<{ width: number; height: number } | null>(null);
   const [view, setView] = useState<LightboxView | null>(null);
@@ -46,6 +47,13 @@ export function ImageLightbox({
   const moved = useRef(false);
 
   useEffect(() => {
+    // Native displays the URI directly, even when getSize cannot resolve it.
+    if (!web) {
+      setFailed(false);
+      setNatural(null);
+      setActual(false);
+      return;
+    }
     let live = true;
     Image.getSize(
       uri,
@@ -57,7 +65,7 @@ export function ImageLightbox({
     return () => {
       live = false;
     };
-  }, [uri]);
+  }, [uri, web]);
 
   const stageWidth = stage?.width ?? viewport.width;
   const stageHeight = stage?.height ?? Math.max(200, viewport.height - 96);
@@ -131,7 +139,7 @@ export function ImageLightbox({
 
   const hint = web
     ? `Scroll to zoom${current.zoom > fit ? " · drag to move" : ""}${zoomable ? " · click for 100%" : ""} · Esc to close`
-    : zoomable
+    : failed ? "" : zoomable
       ? actual
         ? "Tap to fit"
         : "Tap to zoom"
@@ -195,15 +203,27 @@ export function ImageLightbox({
               >
                 <Pressable
                   accessibilityRole="imagebutton"
-                  accessibilityLabel={zoomable ? (actual ? "Fit to window" : "Show actual size") : title}
+                  accessibilityLabel={failed ? "Retry image" : zoomable ? (actual ? "Fit to window" : "Show actual size") : title}
                   onPress={() => {
-                    if (zoomable) setActual((value) => !value);
+                    if (failed) setFailed(false);
+                    else if (zoomable) setActual((value) => !value);
                   }}
                 >
-                  {shown !== null ? (
-                    <Image source={{ uri }} resizeMode="contain" style={shown} />
+                  {failed ? (
+                    <Text style={styles.percent}>Image unavailable · Tap to retry</Text>
                   ) : (
-                    <Text style={styles.percent}>Loading…</Text>
+                    <Image
+                      source={{ uri }}
+                      resizeMode="contain"
+                      style={shown ?? { width: stageWidth, height: stageHeight }}
+                      onLoad={({ nativeEvent }) => {
+                        const size = nativeEvent.source;
+                        if (size && size.width > 0 && size.height > 0) {
+                          setNatural({ width: size.width, height: size.height });
+                        }
+                      }}
+                      onError={() => setFailed(true)}
+                    />
                   )}
                 </Pressable>
               </ScrollView>
