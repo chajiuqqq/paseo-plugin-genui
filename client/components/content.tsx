@@ -2,7 +2,7 @@ import { Icon as PaseoIcon, Modal, copyText, useToast } from "@getpaseo/plugin/c
 import { ImageLightbox } from "./image-lightbox";
 import { ExternalLink } from "@getpaseo/plugin/client/ui";
 import React, { useContext, useEffect, useState } from "react";
-import { Image as RNImage, Platform, Pressable, StyleSheet, Text as RNText, View } from "react-native";
+import { Image as RNImage, Pressable, StyleSheet, Text as RNText, View } from "react-native";
 import { keyValuePairs } from "../../shared/logic/content-model";
 import { parseListRows } from "../../shared/logic/explain-logic";
 import { resolveIconName } from "../../shared/logic/icons";
@@ -342,12 +342,13 @@ export function File({ props }: { props: Props }) {
   const line = finiteNumber(props.line);
   const label = line !== null ? `${filePath}:${Math.round(line)}` : filePath;
 
-  const onWeb = Platform.OS === "web";
-  const chip = (
+  const toast = useToast();
+  return (
     <Pressable
       accessibilityRole="button"
       onPress={() => {
-        if (!onWeb && openFile) void openFile(filePath, line ?? undefined);
+        if (openFile) void openFile(filePath, line ?? undefined);
+        else toast.error("Open this file from a workspace chat");
       }}
       style={{
         alignSelf: "flex-start",
@@ -367,23 +368,6 @@ export function File({ props }: { props: Props }) {
         {label}
       </RNText>
     </Pressable>
-  );
-  if (!onWeb) return chip;
-
-  // Paseo renders chat file links as `<a style="display: contents">`. Plugins such as
-  // wiki-viewer catch clicks on those and replay the click when they decline, so the
-  // anchor's own handler is the fallback that opens a Paseo file tab.
-  return React.createElement(
-    "a",
-    {
-      href: label,
-      style: { display: "contents" },
-      onClick: (event: { preventDefault(): void }) => {
-        event.preventDefault();
-        if (openFile) void openFile(filePath, line ?? undefined);
-      },
-    },
-    chip,
   );
 }
 

@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { openExternalUrl, usePaseo, type PluginTimelineItemProps } from "@getpaseo/plugin/client";
+import { openExternalUrl, usePaseo, type PluginClientContext, type PluginTimelineItemProps } from "@getpaseo/plugin/client";
 import { Icon, copyText, useRevealedText, useToast } from "@getpaseo/plugin/client/react-native";
 import { Markdown } from "@getpaseo/plugin/client/ui";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -20,7 +20,7 @@ import { composeReply } from "../shared/logic/reply";
 import { RenderNodes } from "./render";
 import { clearQueue, queueOf, setQueued as setQueuedFor, useReplyQueue } from "./reply-queue";
 import { UiRuntimeContext, type UiRuntime } from "./runtime";
-import { canRenderWebIframe, mountSandboxedAppIframe, openWorkspaceFile, readStorage, writeStorage } from "./web";
+import { canRenderWebIframe, mountSandboxedAppIframe, readStorage, writeStorage } from "./web";
 
 function readStoredValues(storageKey: string): Record<string, Value> {
   const raw = readStorage(storageKey);
@@ -498,7 +498,25 @@ export function SpecBlockView({
   );
 }
 
+// Use the same file viewer as Paseo's own file links. No URL navigation or plugin panel.
+async function openPaseoFile(client: PluginClientContext, agentId: string, path: string, line?: number) {
+  const agent = client.paseo.agents.ref(agentId);
+  if (!agent.workspaceId) await agent.refresh();
+  const workspaceId = agent.workspaceId;
+  if (!workspaceId || !path.trim()) throw new Error("No workspace or file");
+  const storage = "$BB_THREAD_STORAGE/";
+  if (path.startsWith(storage)) {
+    const relative = path.slice(storage.length);
+    if (relative.split(/[\\/]/).includes("..")) throw new Error("Invalid storage path");
+    path = "/tmp/opencode/genui-storage/" + agentId.replace(/[^A-Za-z0-9._-]/g, "_") + "/" + relative;
+  }
+  const layout = client.workspaceLayout(workspaceId);
+  const params = { path, ...(line && line >= 1 ? { lineStart: Math.round(line) } : {}) };
+  layout.open({ panelId: "paseo/file", params }, { placement: { type: "explorer" } });
+}
+
 export function TimelineBlockItem({
+  client,
   agentId,
   item,
   timestamp,
@@ -506,9 +524,20 @@ export function TimelineBlockItem({
   layout,
   playAudio,
 }: PluginTimelineItemProps<GenUiBlockData> & {
+  client: PluginClientContext;
   playAudio: UiRuntime["playAudio"];
 }) {
   const paseo = usePaseo();
+  const toast = useToast();
+  const openFile = useCallback(async (path: string, line?: number) => {
+    try {
+      await openPaseoFile(client, agentId, path, line);
+      return true;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not open file in Paseo");
+      return false;
+    }
+  }, [client, agentId, toast]);
   const { language, code, complete, fenceIndex, messageId } = item.data;
   const stateKey = `paseo.genui:${agentId}:${messageId ?? timestamp.getTime()}:${fenceIndex}`;
 
@@ -530,7 +559,7 @@ export function TimelineBlockItem({
       stateKey={stateKey}
       scope={{ agentId }}
       send={send}
-      openFile={layout.platform === "web" ? openWorkspaceFile : null}
+      openFile={openFile}
       playAudio={playAudio}
       theme={theme}
       compact={layout.compact}

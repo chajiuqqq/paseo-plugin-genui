@@ -45,7 +45,7 @@ export default function contribute(client: PluginClientContext) {
     kind: GENUI_BLOCK_KIND,
     version: 1,
     schema: genuiBlockDataSchema,
-    Component: (props) => <TimelineBlockItem {...props} playAudio={playAudio} />,
+    Component: (props) => <TimelineBlockItem {...props} client={client} playAudio={playAudio} />,
   });
 
   client.addTimelineRenderer({
